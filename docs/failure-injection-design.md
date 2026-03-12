@@ -464,18 +464,20 @@ except InjectedException:
 
 7. **Self-contained**: All enums, exception classes, and utilities are defined within the module. No external dependencies beyond the Python standard library (`collections`, `copy`, `enum`, `logging`, `random`, `sys`, `threading`, `typing`).
 
-## Known Issues from the Original Implementation (to fix in reimplementation)
+## Resolved Issues from the Original Implementation
 
-1. **Bug in `__init__` validation**: `if not cls or method is None` evaluates as `(not cls) or (method is None)` due to operator precedence. Misleading but happened to work.
+All of the following bugs from the original implementation have been fixed in the current code.
 
-2. **Bug in `_matches_restriction`**: The `isdisjoint` check combined `and not self._suppress_logging` into the `if` condition rather than guarding just the logging. When `suppress_logging=True`, the restriction check returned `True` (match) even when classes were disjoint.
+1. **Bug in `__init__` validation**: `if not cls or method is None` evaluated as `(not cls) or (method is None)` due to operator precedence. **Fixed**: separate guards `if cls is None` and `if not isinstance(method, str)` with explicit `ValueError`.
 
-3. **`__exit__` returns `True` unconditionally**: This suppresses *all* exceptions raised within the `with` block, not just injected ones. The reimplementation should return `False` from `__exit__` so real exceptions propagate.
+2. **Bug in `_matches_restriction`**: The `isdisjoint` check combined `and not self._suppress_logging` into the `if` condition rather than guarding just the logging. When `suppress_logging=True`, the restriction check returned `True` (match) even when classes were disjoint. **Fixed**: `_matches_any_restriction` is a pure matching function; `suppress_logging` only gates the logging call.
 
-4. **Thread safety of restrictions list**: The original used a mutable `list` without synchronization. Redesigned as atomic tuple replacement (see Component 4).
+3. **`__exit__` returns `True` unconditionally**: This suppressed *all* exceptions raised within the `with` block, not just injected ones. **Fixed**: `__exit__` always returns `False`, allowing real exceptions to propagate.
 
-5. **Random rate boundary**: `random.randint(1, 99) <= rate` meant rate=100 had 99% chance, not 100%. Should use `randint(1, 100)`.
+4. **Thread safety of restrictions list**: The original used a mutable `list` without synchronization. **Fixed**: `global_failure_restrictions` is a `tuple[Restriction, ...]`; callers replace it atomically (see Component 4).
 
-6. **Tight coupling to external config**: The original accessed `configs().args.*` deep inside constructors. The reimplementation should accept config values as constructor parameters, keeping the module dependency-free.
+5. **Random rate boundary**: `random.randint(1, 99) <= rate` meant rate=100 had only 99% chance, not 100%. **Fixed**: uses `random.randint(1, 100) <= self._rate`.
 
-7. **Caller validation used `inspect.trace()`**: Broken — only works during exception handling, not in `__init__`. Redesigned to use `sys._getframe()` (see "Optional: Caller Validation" section above).
+6. **Tight coupling to external config**: The original accessed `configs().args.*` deep inside constructors. **Fixed**: config values are accepted as constructor parameters, keeping the module dependency-free.
+
+7. **Caller validation used `inspect.trace()`**: Broken — `trace()` only returns frames during active exception handling, so `__init__` always got `[]` and `[-1]` raised `IndexError`. **Fixed**: uses `sys._getframe(2)` (see "Optional: Caller Validation" section above).
